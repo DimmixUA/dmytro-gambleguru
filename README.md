@@ -27,7 +27,9 @@ Turns the bonus sheet into Telegram posts. Nothing goes to the channel without a
 
 ## Commands
 
-/next, /weekly, /queue, /skipped, /settings, /posttime HH:MM, /drafttime HH:MM, /weeklyday mon..sun, /market UK|Ireland|Global, /format (/format reset)
+Chat menu buttons: Daily, Weekly.
+
+/daily (/next), /weekly, /queue, /skipped, /settings, /posttime HH:MM, /drafttime HH:MM, /weeklyday mon..sun, /market UK|Ireland|Global, /format (/format reset)
 
 ## Run
 

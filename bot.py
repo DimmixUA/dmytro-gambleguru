@@ -15,7 +15,7 @@ import re
 import uuid
 from zoneinfo import ZoneInfo
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, CommandHandler,
@@ -326,8 +326,8 @@ Every day at the draft time I take the next operator from the sheet, write a pos
 ✏️ Edit: tell me what to change, Claude rewrites it
 
 Commands
-/next: next operator draft now
-/weekly: weekly ranking draft now
+/next or /daily (Daily button): next operator draft now
+/weekly (Weekly button): weekly ranking draft now
 /queue: approved posts waiting to go out
 /skipped: operators I won't post and why
 /format: send a post that becomes the template (/format reset: back to the built-in one)
@@ -338,6 +338,10 @@ Commands
 /market UK|Ireland|Global"""
 
 
+MENU = ReplyKeyboardMarkup([[KeyboardButton("Daily"), KeyboardButton("Weekly")]],
+                           resize_keyboard=True, is_persistent=True)
+
+
 async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not S.get("admin"):
         S["admin"] = update.effective_chat.id
@@ -346,7 +350,8 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("This bot is private.")
         return
     ch = S.get("channel")
-    await update.message.reply_text(HELP + f"\n\nChannel: {ch or 'not set yet, post anything in the channel'}\nWriter: {writer.backend(CFG)}")
+    await update.message.reply_text(HELP + f"\n\nChannel: {ch or 'not set yet, post anything in the channel'}\nWriter: {writer.backend(CFG)}",
+                                    reply_markup=MENU)
 
 
 async def cmd_next(update: Update, ctx):
@@ -499,6 +504,15 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update):
         return
+    btn = (update.message.text or "").strip().lower()
+    if btn in ("daily", "weekly"):  # chat menu buttons
+        S["awaiting_edit"] = False
+        S["awaiting_format"] = False
+        save_state()
+        await update.message.reply_text("⏳ Building the daily post..." if btn == "daily" else "⏳ Building the weekly post...",
+                                        reply_markup=MENU)
+        await (make_next_draft(ctx.bot) if btn == "daily" else make_movers_draft(ctx.bot))
+        return
     if S.get("awaiting_format"):
         S["awaiting_format"] = False
         S["custom_format"] = True
@@ -549,6 +563,15 @@ async def post_init(app: Application):
             item["post_at"] = (now + dt.timedelta(seconds=10)).isoformat()  # missed while offline: post now
         queue_job(app, item)
     save_state()
+    try:
+        await app.bot.set_my_commands([("daily", "Generate daily post"), ("weekly", "Generate weekly ranking")])
+    except Exception as e:  # noqa
+        log.warning("Could not set commands: %s", e)
+    if S.get("admin"):
+        try:
+            await app.bot.send_message(S["admin"], "Menu: Daily | Weekly", reply_markup=MENU)
+        except Exception as e:  # noqa
+            log.warning("Could not send menu: %s", e)
     log.info("Bot up. Market %s, writer %s, channel %s", market(), writer.backend(CFG), S.get("channel"))
 
 
@@ -560,6 +583,7 @@ def main():
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("help", cmd_start))
     app.add_handler(CommandHandler("next", cmd_next))
+    app.add_handler(CommandHandler("daily", cmd_next))
     app.add_handler(CommandHandler("weekly", cmd_weekly))
     app.add_handler(CommandHandler("queue", cmd_queue))
     app.add_handler(CommandHandler("skipped", cmd_skipped))
